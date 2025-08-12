@@ -1,0 +1,219 @@
+# WitchCard.Shop — Full Stack Astrology Website (Frontend + Backend)
+# Instructions:
+# 1. Open Replit.com → Create New Repl → Choose "Node.js".
+# 2. Paste this entire code over default files.
+# 3. Go to "Tools" → "Secrets" (Lock icon) → Add:
+#    PROKERALA_API_KEY = your_prokerala_key
+#    PROKERALA_API_SECRET = your_prokerala_secret
+#    RAZORPAY_KEY_ID = your_razorpay_key_id
+#    RAZORPAY_KEY_SECRET = your_razorpay_key_secret
+#    AFFILIATE_API = your_affiliate_api (optional)
+# 4. Click "Run" — your site will run at https://yourreplusername.yourreplname.repl.co
+# 5. Map witchcard.shop to this URL via your domain DNS settings.
+
+📂 FILE STRUCTURE:
+- index.html   → Neon styled responsive frontend
+- style.css    → Mobile/tablet/desktop responsive with animations
+- script.js    → Frontend logic: form handling, payment, scratch card, sprinkle effect, share/download
+- server.js    → Backend: API routes for Prokerala + Razorpay
+- package.json → Dependencies
+- public/      → Images & assets
+- views/       → HTML templates (optional)
+
+📦 DEPENDENCIES:
+express, body-parser, cors, axios, razorpay, dotenv, ejs
+
+──────────────────────────────────────────────
+server.js
+──────────────────────────────────────────────
+const express = require("express");
+const bodyParser = require("body-parser");
+const cors = require("cors");
+const axios = require("axios");
+const Razorpay = require("razorpay");
+require("dotenv").config();
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static("public"));
+
+// Razorpay instance
+const razorpay = new Razorpay({
+  key_id: process.env.RAZORPAY_KEY_ID,
+  key_secret: process.env.RAZORPAY_KEY_SECRET,
+});
+
+// Create payment order
+app.post("/create-order", async (req, res) => {
+  try {
+    const order = await razorpay.orders.create({
+      amount: req.body.amount * 100, // INR to paise
+      currency: "INR",
+      receipt: "receipt_" + Date.now(),
+    });
+    res.json(order);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Astrology API route
+app.post("/astro", async (req, res) => {
+  try {
+    const { product, dob, tob, pob } = req.body;
+    let endpoint = "";
+
+    if (product === "horoscope") {
+      endpoint = "horoscope/daily";
+    } else if (product === "kundli") {
+      endpoint = "kundli";
+    } else if (product === "compatibility") {
+      endpoint = "compatibility";
+    } else if (product === "pastlife") {
+      endpoint = "past-life";
+    }
+
+    const url = `https://api.prokerala.com/v2/astrology/${endpoint}`;
+    const resp = await axios.post(url, {
+      date: dob,
+      time: tob,
+      place: pob
+    }, {
+      auth: {
+        username: process.env.PROKERALA_API_KEY,
+        password: process.env.PROKERALA_API_SECRET,
+      },
+    });
+
+    res.json(resp.data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.listen(3000, () => console.log("🚀 WitchCard.Shop running on port 3000"));
+
+──────────────────────────────────────────────
+index.html
+──────────────────────────────────────────────
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>WitchCard.Shop — Astrology Readings</title>
+  <link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+  <header>
+    <h1 class="neon">✨ WitchCard.Shop ✨</h1>
+    <h2>Your Gateway to the Stars</h2>
+  </header>
+  <main>
+    <section>
+      <select id="product">
+        <option value="horoscope">Free Horoscope</option>
+        <option value="pastlife">Past Life Reading — ₹20</option>
+        <option value="kundli">Kundli / Birth Chart — ₹20</option>
+        <option value="compatibility">Love Compatibility — ₹20</option>
+      </select>
+
+      <input type="date" id="dob" required/>
+      <input type="time" id="tob" required/>
+      <input type="text" id="pob" placeholder="Place of Birth" required/>
+
+      <button id="payBtn">Get Reading</button>
+    </section>
+    <section id="result" class="hidden"></section>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>
+
+──────────────────────────────────────────────
+style.css
+──────────────────────────────────────────────
+body {
+  background: #000;
+  color: #fff;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+.neon {
+  color: #fff;
+  text-shadow: 0 0 5px #ff00de, 0 0 10px #ff00de, 0 0 20px #ff00de;
+}
+.hidden {
+  display: none;
+}
+button {
+  background: linear-gradient(90deg, #ff00de, #00f0ff);
+  border: none;
+  padding: 10px 20px;
+  color: #fff;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+──────────────────────────────────────────────
+script.js
+──────────────────────────────────────────────
+document.getElementById("payBtn").addEventListener("click", async () => {
+  const product = document.getElementById("product").value;
+  const dob = document.getElementById("dob").value;
+  const tob = document.getElementById("tob").value;
+  const pob = document.getElementById("pob").value;
+
+  if (product === "horoscope") {
+    fetchAstro(product, dob, tob, pob);
+  } else {
+    const res = await fetch("/create-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: 20 }),
+    });
+    const order = await res.json();
+
+    const options = {
+      key: "%%RAZORPAY_KEY_ID%%", // replace from Secrets at runtime
+      amount: order.amount,
+      currency: order.currency,
+      order_id: order.id,
+      handler: () => {
+        fetchAstro(product, dob, tob, pob);
+      },
+    };
+    const rzp = new Razorpay(options);
+    rzp.open();
+  }
+});
+
+async function fetchAstro(product, dob, tob, pob) {
+  const res = await fetch("/astro", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ product, dob, tob, pob }),
+  });
+  const data = await res.json();
+  document.getElementById("result").innerHTML = `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+  document.getElementById("result").classList.remove("hidden");
+}
+
+──────────────────────────────────────────────
+package.json
+──────────────────────────────────────────────
+{
+  "name": "witchcard-shop",
+  "version": "1.0.0",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "express": "^4.18.2",
+    "body-parser": "^1.20.2",
+    "cors": "^2.8.5",
+    "axios": "^1.4.0",
+    "razorpay": "^2.8.6",
+    "dotenv": "^16.0.3",
+    "ejs": "^3.1.9"
+  }
+}
